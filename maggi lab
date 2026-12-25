@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dream Maggi Lab</title>
+<meta name="claude:search" content="A noodle-building game where you pick up to five toppings for a 3D bowl of maggi, cook it and see how rare your combo is. Hidden recipes trigger an aura or a cinematic 3D edit. An instant noodle or ramen builder with an arcade look.">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@600;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#ffd21f;--panel:#fff8e1;--ink:#3a1208;--red:#d7261e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#2a0d08;--panel:#451a10;--ink:#ffe9a8}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#2a0d08;--panel:#451a10;--ink:#ffe9a8}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 15px Nunito,system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px}
+h1,h2,.big,button,.donate{font-family:Bungee,Impact,sans-serif;font-weight:400}
+h1{margin:0;font-size:clamp(18px,4vw,32px)}
+.donate{background:var(--red);color:#fff;text-decoration:none;padding:9px 14px;border-radius:30px;white-space:nowrap;box-shadow:0 4px 0 #7c100b}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;padding:0 16px 20px;max-width:1100px;margin:auto}
+#stage{position:relative;height:clamp(320px,62vh,560px)}
+#c{width:100%;height:100%;touch-action:pan-y;cursor:grab;display:block}
+#res{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border:4px solid var(--rc);border-radius:18px;text-align:center;padding:10px;box-shadow:0 0 24px var(--rc)}
+#res h2{margin:0;font-size:30px;color:var(--rc);text-shadow:1px 1px 0 #0008}
+#pantry{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.t{font:600 13px Nunito,sans-serif;background:var(--panel);color:var(--ink);border:3px solid transparent;border-radius:14px;padding:8px 4px;cursor:pointer}
+.t span{display:block;font-size:26px}
+.t.on{border-color:var(--red);transform:translateY(-2px);box-shadow:0 4px 0 var(--red)}
+.t:disabled{opacity:.35}
+button:focus-visible,a:focus-visible{outline:3px solid #1673ff;outline-offset:2px}
+.act{border:0;border-radius:14px;padding:13px 20px;cursor:pointer;background:var(--red);color:#fff;font-size:17px}
+.act:disabled{opacity:.45}
+.ladder{display:flex;flex-wrap:wrap;gap:4px;margin-top:12px}
+.ladder i{font:900 11px Nunito,sans-serif;background:#1d0b07;padding:3px 8px;border-radius:9px}
+#aura,#edit{position:fixed;inset:0;z-index:20;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+#aura canvas,#ec,.vig,#flash{position:absolute;inset:0;width:100%;height:100%}
+#aura .big{position:relative;font-size:clamp(48px,15vw,130px);text-shadow:0 0 20px #ff003c,0 0 60px #a000ff;animation:pulse .5s infinite alternate}
+#aura p,#aura button{position:relative}
+@keyframes pulse{to{transform:scale(1.07)}}
+#ec{filter:contrast(1.2) saturate(1.35)}
+.vig{pointer-events:none;background:radial-gradient(ellipse,transparent 35%,#000 100%);border-block:7vh solid #000}
+#flash{pointer-events:none;background:#fff;opacity:0}
+#cap{position:absolute;bottom:14vh;width:100%;font-size:clamp(36px,11vw,100px);text-shadow:4px 0 #ff003c,-4px 0 #00d5ff;font-style:italic}
+#skip{position:absolute;top:calc(8vh + env(safe-area-inset-top,0px));right:12px}
+@media(prefers-reduced-motion:reduce){#aura .big{animation:none}}
+</style>
+</head>
+<body>
+<header><h1>Dream Maggi Lab</h1><a class="donate" href="https://sociabuzz.com/ariannoway" target="_blank" rel="noopener noreferrer">💛 Donate</a></header>
+<main>
+<section id="stage"><canvas id="c" aria-label="3D bowl of maggi"></canvas><div id="res" hidden></div></section>
+<section>
+<p id="slots" aria-live="polite"></p>
+<div id="pantry"></div>
+<p><button class="act" id="cook">Cook it</button> <button class="act" id="clear">Empty bowl</button></p>
+<p id="hint"></p>
+<div class="ladder" id="ladder"></div>
+<p><small>Fan-made game, not affiliated with any noodle brand.</small></p>
+</section>
+</main>
+<div id="aura" hidden><canvas id="fx"></canvas><div class="big">SECRET</div><p id="sname" class="big"></p><button class="act" id="claim">Claim bowl</button></div>
+<div id="edit" hidden><canvas id="ec"></canvas><div class="vig"></div><div id="flash"></div><div id="cap" class="big"></div><button class="act" id="skip">Skip</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),V=(a)=>new THREE.Vector3(...a),H=Math.PI/2;
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const S=r=>new THREE.SphereGeometry(r,20,14),B=(x,y,z)=>new THREE.BoxGeometry(x,y,z),C=(a,b,h,n=18)=>new THREE.CylinderGeometry(a,b,h,n),T=(r,t,a)=>new THREE.TorusGeometry(r,t,10,40,a),K=(r,h)=>new THREE.ConeGeometry(r,h,12);
+function m(g,c,p=[0,0,0],r=[0,0,0],s=[1,1,1],basic){const o=new THREE.Mesh(g,basic?new THREE.MeshBasicMaterial({color:c}):new THREE.MeshStandardMaterial({color:c,roughness:.55}));o.position.set(...p);o.rotation.set(...r);o.scale.set(...s);return o}
+const G=(...k)=>{const g=new THREE.Group();k.forEach(o=>g.add(o));return g};
+function limb(a,b,r1,r2,c){const d=V(b).sub(V(a)),o=m(C(r2,r1,d.length()),c);o.position.copy(V(a)).addScaledVector(d,.5);o.quaternion.setFromUnitVectors(V([0,1,0]),d.normalize());return o}
+
+/* name, emoji, niche points, 3D model */
+const TOP=[
+['Egg','🥚',0,()=>G(m(S(.45),0xfffaf0,[0,0,0],[0,0,0],[1,.3,.85]),m(S(.2),0xffa600,[0,.13,0]))],
+['Sausage','🌭',0,()=>G(limb([-.3,0,0],[.3,0,0],.13,.13,0xc0503a),m(S(.13),0xc0503a,[.3,0,0]),m(S(.13),0xc0503a,[-.3,0,0]))],
+['Fishball','⚪',0,()=>G(m(S(.23),0xf6eedc,[-.17,0,0]),m(S(.21),0xf6eedc,[.23,0,.12]))],
+['Crabstick','🦀',1,()=>G(limb([-.4,0,0],[.4,0,0],.13,.13,0xfff3e8),limb([-.4,.04,0],[.4,.04,0],.12,.12,0xe8412c))],
+['Sawi','🥬',1,()=>G(m(S(.35),0x3d9b35,[0,0,0],[0,.5,.2],[1.3,.2,.7]),limb([-.55,0,.2],[0,0,0],.06,.04,0xcfe8a0))],
+['Tofu puff','🟨',2,()=>G(m(B(.42,.3,.42),0xd89a3c),m(B(.28,.03,.28),0xf3d08a,[0,.16,0]))],
+['Cheese','🧀',2,()=>G(m(B(.7,.06,.7),0xffc62b,[0,.08,0],[.12,.7,.1]))],
+['Prawn','🦐',2,()=>G(m(T(.22,.1,4.5),0xff7f50,[0,.05,0],[-H,0,0]))],
+['Sambal','🌶️',2,()=>G(m(S(.27),0xb3160c,[0,0,0],[0,0,0],[1.2,.5,1]))],
+['Stuffed chilli','🫑',3,()=>G(limb([-.35,0,0],[.4,0,.1],.19,.03,0x2e8b3a),m(S(.13),0xeed9c4,[-.18,.14,0],[0,0,0],[1.6,.6,.9]))],
+['Fuchuk','🥟',3,()=>G(limb([-.3,0,-.1],[.3,0,.1],.18,.18,0xf0c060),m(T(.1,.035),0xa86a18,[.31,0,.1],[0,1.25,0]))],
+['Ikan bilis','🐟',3,()=>G(...[0,1,2,3,4].map(i=>m(S(.06),0xb9b3a0,[Math.sin(i*2)*.28,.05,Math.cos(i*3)*.2],[0,i,0],[3,.7,.8])))],
+['Petai','🫛',5,()=>G(...[-2,-1,0,1,2].map(i=>m(S(.11),0x8fbf3f,[i*.17,0,i*i*.03],[0,0,0],[1,.7,1.3])))],
+['Milo powder','🟤',7,()=>G(m(K(.38,.32),0x6b3f1d))],
+['Chocolate','🍫',7,()=>G(m(B(.6,.1,.36),0x4a2410),m(B(.24,.08,.28),0x66361a,[-.15,.07,0]),m(B(.24,.08,.28),0x66361a,[.15,.07,0]))],
+['Durian','🍈',8,()=>G(m(S(.3),0xf2d33c,[0,0,0],[0,0,0],[1.3,.75,.9]),m(new THREE.IcosahedronGeometry(.22),0x8a9a2b,[.38,0,.1]))],
+['Ice cream','🍨',8,()=>G(m(S(.3),0xff9ec4,[0,.12,0]),m(S(.2),0xfff0c8,[.25,.05,.1]))]];
+const TIERS=[['Common',0,'#9aa0a6'],['Uncommon',3,'#35c45a'],['Epic',7,'#9b51e0'],['High Epic',11,'#e0409f'],['Legendary',15,'#ff8a00'],['Ultra',19,'#00c2ff'],['Gold',23,'#e7ac00']];
+const SECRET={'The Forbidden King':['Durian','Cheese','Sambal','Petai'],'Supper Gone Wrong':['Milo powder','Ice cream','Egg'],"Grandma's Full Yong Tau Foo":['Tofu puff','Stuffed chilli','Fuchuk','Fishball','Egg']};
+const ARCH=['Durian','Milo powder','Ice cream','Chocolate','Petai'];
+const HINTS=['Rumour: the king of fruits wants cheese and two loud friends.',"Rumour: grandma's full yong tau foo plate, with an egg and a bouncy ball.",'Rumour: five things no auntie would ever put in maggi open the Archive.','Rumour: a chocolate malt supper with a frozen dessert needs one breakfast item.'];
+
+/* audio */
+let ac,out,timers=[];
+function au(){ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();if(!out){out=ac.createGain();out.connect(ac.destination)}return ac}
+function tone(f,t=0,d=.15,type='sine',v=.2,f2){try{const a=au(),o=a.createOscillator(),g=a.createGain(),s=a.currentTime+t;o.type=type;o.frequency.setValueAtTime(f,s);if(f2)o.frequency.exponentialRampToValueAtTime(f2,s+d);g.gain.setValueAtTime(v,s);g.gain.exponentialRampToValueAtTime(.001,s+d);o.connect(g);g.connect(out);o.start(s);o.stop(s+d)}catch(e){}}
+function hush(){if(out){out.disconnect();out=null}timers.forEach(clearTimeout);timers=[];window.speechSynthesis&&speechSynthesis.cancel()}
+function say(){if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance("If you're not ball hog, then die");u.lang='en-US';u.pitch=.2;u.rate=.95;speechSynthesis.speak(u)}
+
+/* 3D helpers */
+function stage(canvas){const r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,1.75));const s=new THREE.Scene(),c=new THREE.PerspectiveCamera(40,1,.1,60);return{r,s,c}}
+function fit({r,c}){const e=r.domElement,w=e.clientWidth,h=e.clientHeight;r.setSize(w,h,false);c.aspect=w/h;c.updateProjectionMatrix()}
+function light(s,col,i,x,y,z){const l=new THREE.DirectionalLight(col,i);l.position.set(x,y,z);s.add(l)}
+
+/* bowl */
+const A=stage($('c'));A.s.add(new THREE.AmbientLight(0xffffff,.6));light(A.s,0xffffff,.7,3,6,4);light(A.s,0xffc070,.35,-4,2,-3);
+const lathe=(p,c)=>{const o=m(new THREE.LatheGeometry(p.map(q=>new THREE.Vector2(...q)),56),c);o.material.side=2;return o};
+const bowl=G(lathe([[0,-1],[.9,-1],[1,-.9],[1.7,-.5],[2.05,.15],[2.12,.36]],0xd7261e),lathe([[2.12,.36],[1.96,.36],[1.85,.1],[1.5,-.4],[0,-.7]],0xfff7e6),m(T(2.04,.07),0xffc400,[0,.36,0],[H,0,0]),m(new THREE.CircleGeometry(1.86,56),0xd9860f,[0,.04,0],[-H,0,0]));
+for(let i=0;i<34;i++){const p=[],a=i*2.4,base=.2+(i*.37%1.35);for(let k=0;k<20;k++){const q=a+k*.2,r=base+Math.sin(k*1.8+i)*.13;p.push(V([Math.cos(q)*r,.08+Math.sin(k*1.4+i*2)*.06+(1.6-base)*.08,Math.sin(q)*r]))}bowl.add(m(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p),50,.038,6),i%3?0xffd85a:0xffe890))}
+bowl.add(limb([1,.55,-2.2],[2.1,.42,1.3],.05,.08,0x8a4b20),limb([1.3,.55,-2.2],[2.4,.42,1.2],.05,.08,0x8a4b20));
+const tops=new THREE.Group();bowl.add(tops);A.s.add(bowl);
+const steam=[...Array(12)].map((_,i)=>{const o=m(S(.16),0xffffff,[0,0,0],[0,0,0],[1,1,1],1);o.material.transparent=true;o.visible=false;A.s.add(o);return o});
+
+/* UI */
+let pick=[],busy=false,cooked=0,hot=0,drag=null,spin=0;
+function ui(){$('slots').textContent=`Pick your toppings: ${pick.length} of 5`+(pick.length?' · '+pick.map(t=>t[0]).join(', '):'');[...$('pantry').children].forEach((b,i)=>{const on=pick.includes(TOP[i]);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);b.disabled=busy||(!on&&pick.length>=5)});$('cook').disabled=busy||!pick.length;$('clear').disabled=busy}
+function place(){tops.clear();pick.forEach((t,i)=>{const o=t[3](),a=i/5*Math.PI*2+.6;o.position.set(Math.cos(a)*1.05,o.userData.y=.32,Math.sin(a)*1.05);o.rotation.y=-a;if(i===pick.length-1)o.position.y=2.4;tops.add(o)})}
+TOP.forEach(t=>{const b=document.createElement('button');b.className='t';b.innerHTML=`<span>${t[1]}</span>${t[0]}`;b.onclick=()=>{const i=pick.indexOf(t);i<0?pick.push(t):pick.splice(i,1);tone(i<0?330+pick.length*90:220,0,.14,'triangle',.25,i<0?700:110);$('res').hidden=true;place();ui()};$('pantry').append(b)});
+$('clear').onclick=()=>{pick=[];$('res').hidden=true;place();ui()};
+$('ladder').innerHTML=TIERS.map(t=>`<i style="color:${t[2]}">${t[0]}</i>`).join('')+'<i style="color:#fff">???</i><i style="color:#fff">???</i>';
+$('hint').textContent=HINTS[2];
+
+let result;
+function judge(){const n=pick.map(t=>t[0]),same=l=>l.length===n.length&&l.every(x=>n.includes(x)),score=pick.reduce((s,t)=>s+t[2],0);
+if(same(ARCH))return{tier:'Archive',col:'#c77dff',name:'The Ball Hog Bowl',score};
+for(const k in SECRET)if(same(SECRET[k]))return{tier:'Secret',col:'#ff1f4b',name:k,score};
+const t=[...TIERS].reverse().find(t=>score>=t[1]),top=[...pick].sort((a,b)=>b[2]-a[2])[0][0];
+const adj=['Kedai-Style','Cosy','Spicy-Curious','Bold','Mamak Boss','Unhinged','Golden Chaos'][TIERS.indexOf(t)];
+return{tier:t[0],col:t[2],name:`${adj} ${top} Maggi`,score,rank:TIERS.indexOf(t)}}
+function show(){const r=$('res');r.style.setProperty('--rc',result.col);r.innerHTML=`<h2>${result.tier}</h2><div>${result.name}</div><small>Niche score ${result.score}</small>`;r.hidden=false;busy=false;ui()}
+$('cook').onclick=()=>{hush();au();busy=true;ui();$('res').hidden=true;hot=performance.now();for(let i=0;i<9;i++)tone(150+Math.random()*250,i*.14,.1,'sine',.2,600);
+if(window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance(''));
+timers.push(setTimeout(()=>{result=judge();$('hint').textContent=HINTS[cooked++%4];
+if(result.tier==='Secret')secret();else if(result.tier==='Archive')archive();else{for(let i=0;i<=result.rank;i++)tone(440*Math.pow(1.19,i),i*.09,.35,'triangle',.22);show()}},1600))};
+
+/* secret aura */
+let auraOn=false;
+function secret(){auraOn=true;$('aura').hidden=false;$('sname').textContent=result.name;$('sname').style.fontSize='22px';
+tone(70,0,1.4,'sawtooth',.14,900);tone(130,1.3,1.6,'sine',.8,30);[523,659,784,1046,1318,1568].forEach((f,i)=>tone(f,1.35+i*.09,.7,'triangle',.18));tone(55,1.4,4,'sawtooth',.1,110);$('claim').focus()}
+$('claim').onclick=()=>{auraOn=false;$('aura').hidden=true;hush();show()};
+function drawAura(t){const c=$('fx'),x=c.getContext('2d'),w=c.width=c.clientWidth,h=c.height=c.clientHeight,g=x.createRadialGradient(w/2,h/2,10,w/2,h/2,Math.max(w,h)*.6);g.addColorStop(0,'#ff1f4bcc');g.addColorStop(.45,'#5b00a8aa');g.addColorStop(1,'#000');x.fillStyle=g;x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+for(let i=0;i<110;i++){const px=w/2+Math.sin(i*12.9)*w*.45*(.3+(i%7)/9),py=h-((t*(.15+(i%9)*.05)+i*97)%h);x.fillStyle=i%3?'#ff3d6e88':'#b44dff88';x.fillRect(px+Math.sin(t/150+i)*8,py,3,20+i%40)}
+x.strokeStyle='#ffb3c6';for(let i=0;i<4;i++){const r=(t/4+i*120)%480;x.globalAlpha=1-r/480;x.lineWidth=4;x.beginPath();x.arc(w/2,h/2,r,0,7);x.stroke()}}
+
+/* archive edit */
+const E=stage($('ec'));E.r.setClearColor(0x07030d);E.s.fog=new THREE.Fog(0x07030d,9,20);
+E.s.add(new THREE.AmbientLight(0xffffff,.35));light(E.s,0xfff0e0,.65,1,4,6);light(E.s,0xff1f4b,1.3,-6,3,-2);light(E.s,0x3a6bff,1.3,6,3,-2);
+const SK=0xc98e66,JE=0x27446f,W=0xf4f4f4,guy=new THREE.Group();
+for(const s of[-1,1])guy.add(
+limb([s*.2,1.7,0],[s*.29,.92,.02],.19,.13,JE),limb([s*.29,.92,.02],[s*.36,.18,0],.13,.095,JE),m(S(.13),JE,[s*.29,.92,.02]),
+m(B(.27,.17,.52),0xd7261e,[s*.37,.13,.1]),m(B(.3,.06,.56),W,[s*.37,.04,.1]),
+limb([s*.45,2.68,0],[s*.66,2.35,.05],.18,.13,W),limb([s*.66,2.35,.05],[s*.73,2.08,.15],.095,.085,SK),limb([s*.73,2.08,.15],[s*.36,2,.66],.085,.065,SK),m(S(.1),SK,[s*.34,2,.69]),
+m(S(.19),W,[s*.43,2.67,0]));
+guy.add(m(C(.36,.34,.3),JE,[0,1.72,0],[0,0,0],[1,1,.7]),m(C(.46,.37,1.05),W,[0,2.32,0],[0,0,0],[1,1,.62]),m(S(.46),W,[0,2.76,0],[0,0,0],[1,.35,.62]),m(C(.13,.14,.25),SK,[0,2.95,0]));
+const tc=document.createElement('canvas');tc.width=tc.height=256;const x=tc.getContext('2d');x.fillStyle='#d7261e';x.beginPath();for(let i=0;i<24;i++){const r=i%2?70:118,a=i*Math.PI/12;x.lineTo(128+r*Math.cos(a),128+r*Math.sin(a))}x.fill();x.fillStyle='#111';x.font='900 58px Impact,sans-serif';x.textAlign='center';x.fillText('BALL',128,116);x.fillStyle='#fff';x.fillText('HOG',128,176);
+const tee=new THREE.Mesh(new THREE.PlaneGeometry(.55,.55),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(tc),transparent:true}));tee.position.set(0,2.4,.315);guy.add(tee);
+const head=G(m(S(.45),0x6b4226),m(C(.2,.26,.34),0x8d5f48,[0,-.1,.45],[H,0,0]),m(C(.21,.21,.05),0xd89080,[0,-.1,.63],[H,0,0]));
+for(const s of[-1,1])head.add(m(S(.045),0x1a0a06,[s*.08,-.1,.66]),m(K(.065,.34),0xfff2cc,[s*.27,-.17,.47],[.3,0,-s*.5]),m(K(.16,.38),0x5a341d,[s*.33,.42,0],[0,0,-s*.5]),m(S(.07),0xff2a00,[s*.17,.12,.41],[0,0,0],[1.3,.7,1],1));
+for(let i=0;i<6;i++)head.add(m(K(.08,.26),0x2e190d,[0,.5-i*i*.02,.18-i*.12],[-i*.22,0,0]));
+head.position.set(0,3.42,0);guy.add(head);
+const ball=G(m(S(.36),0xe86a17),...[[0,0,0],[H,0,0],[0,H,0]].map(r=>m(T(.362,.011),0x140702,[0,0,0],r)));ball.position.set(0,2.02,.74);guy.add(ball);E.s.add(guy);
+const halo=m(T(2,.035),0xb44dff,[0,2.2,-1.4],[0,0,0],[1,1,1],1);E.s.add(halo,m(new THREE.CircleGeometry(4,48),0x150a22,[0,-.01,0],[-H,0,0]));
+const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.Float32BufferAttribute([...Array(900)].map((_,i)=>i%3==1?Math.random()*6:(Math.random()-.5)*10),3));
+const dust=new THREE.Points(pg,new THREE.PointsMaterial({color:0xff6a9a,size:.04}));E.s.add(dust);
+
+const BEAT=60/130,INTRO=1.6,BEATS=24;
+/* shot: orbit angle, camera height, distance, look height */
+const SHOTS=[[0,1,6,2],[.55,3.5,2.3,3.35],[-.7,2,3.4,2.2],[0,.4,5,2.4],[.2,2.1,2.2,2.1],[-.35,3.5,2.6,3.3],[1.2,2.5,6,1.9],[0,.3,2.8,.8]];
+let editT=0;
+function archive(){editT=performance.now();$('edit').hidden=false;$('skip').textContent='Skip';fit(E);
+[0,.6,1.1].forEach(t=>tone(70,t,.3,'sine',.7,35));
+for(let i=0;i<BEATS;i++){const t=INTRO+i*BEAT;tone(170,t,.3,'sine',.8,40);tone([587,587,698,587,784,698,523,554][i%8],t+BEAT/2,.16,'square',.07);if(i%4==0)tone(55,t,BEAT*3,'sawtooth',.13,42)}
+for(let k=0;k<3;k++)timers.push(setTimeout(say,(INTRO+k*8*BEAT)*1000));$('skip').focus()}
+$('skip').onclick=()=>{editT=0;$('edit').hidden=true;hush();show()};
+function drawEdit(now){const t=(now-editT)/1000,b=(t-INTRO)/BEAT,i=Math.floor(b),p=b-i,live=b>=0&&b<BEATS,end=b>=BEATS;
+let s=live?SHOTS[i%8]:[end?Math.sin(t*.4)*.6:0,end?2.4:3.4,end?7:2.4-t*.2,end?2:3.35];
+const wide=Math.max(1,.8/E.c.aspect),a=s[0]+(live?p*.18:0),d=(s[2]-(live?p*.25:0))*(s[2]>4?wide:1),k=live&&!calm?Math.exp(-p*6):0;
+E.c.position.set(Math.sin(a)*d+(Math.random()-.5)*k*.18,s[1]+(Math.random()-.5)*k*.18,Math.cos(a)*d);E.c.lookAt(0,s[3],0);
+E.c.fov=46-(live?10*Math.exp(-p*7):0)+(E.c.aspect<1?8:0);E.c.updateProjectionMatrix();
+$('flash').style.opacity=live&&!calm&&i%2==0?.5*Math.exp(-p*9):0;
+$('cap').textContent=end?'ARCHIVE':b<0?'...':['IF UR','NOT','BALL','HOG','HOG','THEN','DIE 💀','DIE 💀'][i%8];
+if(end)$('skip').textContent='Claim bowl';
+ball.rotation.set(t*2,t*5,0);ball.position.y=2.02+(live?Math.sin(p*Math.PI)*.07:0);head.rotation.z=live?(i%2?1:-1)*.1*Math.exp(-p*3):0;guy.position.y=live?-.06*Math.exp(-p*5):0;
+halo.scale.setScalar(1+k*.15);dust.position.y=(t*.4)%1;E.r.render(E.s,E.c)}
+
+/* drag + loop */
+const cv=$('c');cv.onpointerdown=e=>{drag=e.clientX};addEventListener('pointerup',()=>drag=null);addEventListener('pointercancel',()=>drag=null);addEventListener('pointermove',e=>{if(drag!==null){spin+=(e.clientX-drag)*.012;drag=e.clientX}});
+function size(){fit(A);const k=Math.max(1,1.15/A.c.aspect);A.c.position.set(0,4.2*k,5*k);A.c.lookAt(0,-.25,0);if(editT)fit(E)}
+addEventListener('resize',size);size();ui();
+(function loop(now){requestAnimationFrame(loop);if(editT)return drawEdit(performance.now());if(auraOn)return drawAura(performance.now());
+const n=performance.now(),cooking=busy&&n-hot<1600;if(drag===null&&!calm)spin+=.003;
+bowl.rotation.y=spin;bowl.position.x=cooking?Math.sin(n/28)*.06:0;
+tops.children.forEach(o=>o.position.y+=(o.userData.y-o.position.y)*.15);
+steam.forEach((o,i)=>{const q=(n/1800+i/12)%1;o.visible=cooking||!$('res').hidden;o.position.set(Math.sin(i*7)*1.1+Math.sin(q*5+i)*.15,.3+q*1.8,Math.cos(i*5)*.9);o.scale.setScalar(.5+q);o.material.opacity=.3*(1-q)});
+A.r.render(A.s,A.c)})();
+</script>
+</body>
+</html>
